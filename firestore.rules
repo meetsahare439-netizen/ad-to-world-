@@ -1,0 +1,326 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCategory(category) {
+      return category in ['shop', 'plot', 'flat', 'food', 'tuition', 'sports', 'service'];
+    }
+
+    function isValidStatus(status) {
+      return status in ['active', 'paused'];
+    }
+
+    function isValidUserProfile(data) {
+       return data.userId is string &&
+              isValidId(data.userId) &&
+              data.displayName is string &&
+              data.displayName.size() >= 2 &&
+              data.displayName.size() <= 64 &&
+              data.displayName.matches('^[a-zA-Z0-9_ \\.\\-\\p{L}]+$') &&
+              (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+              (!('city' in data) || (data.city is string && data.city.size() <= 60 && data.city.matches('^[a-zA-Z0-9_ \\.\\-\\p{L}]+$')));
+    }
+
+    function isValidBookmark(data) {
+       return data.listingId is string && isValidId(data.listingId);
+    }
+
+    function isValidListing(data) {
+       return data.ownerId is string &&
+              isValidId(data.ownerId) &&
+              data.ownerName is string &&
+              data.ownerName.size() >= 2 &&
+              data.ownerName.size() <= 64 &&
+              data.title is string &&
+              data.title.size() >= 3 &&
+              data.title.size() <= 80 &&
+              data.description is string &&
+              data.description.size() >= 10 &&
+              data.description.size() <= 800 &&
+              data.category is string &&
+              isValidCategory(data.category) &&
+              data.priceLabel is string &&
+              data.priceLabel.size() >= 1 &&
+              data.priceLabel.size() <= 30 &&
+              data.areaName is string &&
+              data.areaName.size() >= 2 &&
+              data.areaName.size() <= 60 &&
+              (!('contactInfo' in data) || (data.contactInfo is string && data.contactInfo.size() <= 60 && data.contactInfo.matches('^[a-zA-Z0-9_\\+\\-\\.\\ \\(\\)]+$'))) &&
+              data.latitude is number &&
+              data.latitude >= -90.0 &&
+              data.latitude <= 90.0 &&
+              data.longitude is number &&
+              data.longitude >= -180.0 &&
+              data.longitude <= 180.0 &&
+              (!('imageBase64' in data) || (data.imageBase64 is string && data.imageBase64.size() <= 250000)) &&
+              (!('hasVideo' in data) || data.hasVideo is bool) &&
+              (!('videoDurationMs' in data) || (data.videoDurationMs is int && data.videoDurationMs >= 0 && data.videoDurationMs <= 15000)) &&
+              (!('videoChunkCount' in data) || (data.videoChunkCount is int && data.videoChunkCount >= 0 && data.videoChunkCount <= 6)) &&
+              data.status is string &&
+              isValidStatus(data.status) &&
+              data.ratingSum is number &&
+              data.ratingSum >= 0 &&
+              data.ratingCount is int &&
+              data.ratingCount >= 0 &&
+              data.averageRating is number &&
+              data.averageRating >= 0 &&
+              data.averageRating <= 5;
+    }
+
+    function isValidMediaChunk(data) {
+       return data.listingId is string &&
+              isValidId(data.listingId) &&
+              data.ownerId is string &&
+              isValidId(data.ownerId) &&
+              data.chunkIndex is int &&
+              data.chunkIndex >= 0 &&
+              data.chunkIndex <= 5 &&
+              data.dataBase64 is string &&
+              data.dataBase64.size() >= 1 &&
+              data.dataBase64.size() <= 450000 &&
+              data.visibility == 'public';
+    }
+
+    function isValidReview(data) {
+      return data.listingId is string &&
+             isValidId(data.listingId) &&
+             data.authorId is string &&
+             isValidId(data.authorId) &&
+             data.authorName is string &&
+             data.authorName.size() >= 1 &&
+             data.authorName.size() <= 80 &&
+             data.rating is int &&
+             data.rating >= 1 &&
+             data.rating <= 5 &&
+             data.comment is string &&
+             data.comment.size() >= 3 &&
+             data.comment.size() <= 500 &&
+             data.visibility == 'public';
+    }
+
+    function isListingOwnerUpdate(listingId) {
+      return existing().ownerId == request.auth.uid &&
+             incoming().ownerId == existing().ownerId &&
+             incoming().createdAt == existing().createdAt &&
+             incoming().ratingSum == existing().ratingSum &&
+             incoming().ratingCount == existing().ratingCount &&
+             incoming().averageRating == existing().averageRating &&
+             incoming().updatedAt is timestamp &&
+             incoming().updatedAt <= request.time &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'ownerName', 'title', 'description', 'category', 'priceLabel',
+               'areaName', 'contactInfo', 'latitude', 'longitude', 'imageBase64',
+               'hasVideo', 'videoDurationMs', 'videoChunkCount',
+               'status', 'updatedAt'
+             ]);
+    }
+
+    function isReviewAggregationUpdate(listingId) {
+      let reviewPath = /databases/$(database)/documents/listings/$(listingId)/reviews/$(request.auth.uid);
+      return existing().status == 'active' &&
+             existing().ownerId != request.auth.uid &&
+             incoming().ownerId == existing().ownerId &&
+             incoming().createdAt == existing().createdAt &&
+             incoming().updatedAt is timestamp &&
+             incoming().updatedAt <= request.time &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'ratingSum', 'ratingCount', 'averageRating', 'updatedAt'
+             ]) &&
+             (
+               // Create new review atomically
+               (!exists(reviewPath) &&
+                existsAfter(reviewPath) &&
+                incoming().ratingCount == existing().ratingCount + 1 &&
+                incoming().ratingSum == existing().ratingSum + getAfter(reviewPath).data.rating) ||
+               // Update existing review atomically
+               (exists(reviewPath) &&
+                existsAfter(reviewPath) &&
+                incoming().ratingCount == existing().ratingCount &&
+                incoming().ratingSum == existing().ratingSum - get(reviewPath).data.rating + getAfter(reviewPath).data.rating) ||
+               // Delete existing review atomically
+               (exists(reviewPath) &&
+                !existsAfter(reviewPath) &&
+                incoming().ratingCount == existing().ratingCount - 1 &&
+                incoming().ratingSum == existing().ratingSum - get(reviewPath).data.rating)
+             );
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'photoUrl', 'city', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'city', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /bookmarks/{listingId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(listingId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(listingId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['listingId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['listingId', 'createdAt']) &&
+                         incoming().listingId == listingId &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         isValidBookmark(incoming()) &&
+                         exists(/databases/$(database)/documents/listings/$(listingId));
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(listingId) && request.auth.uid == userId;
+      }
+    }
+
+    match /listings/{listingId} {
+      allow get: if isSignedIn() && isValidId(listingId) && (existing().status == 'active' || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.status == 'active' || resource.data.ownerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       isValidListing(incoming()) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'ownerName', 'title', 'description', 'category',
+                         'priceLabel', 'areaName', 'latitude', 'longitude', 'status',
+                         'ratingSum', 'ratingCount', 'averageRating', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'ownerName', 'title', 'description', 'category',
+                         'priceLabel', 'areaName', 'contactInfo', 'latitude', 'longitude',
+                         'imageBase64', 'hasVideo', 'videoDurationMs', 'videoChunkCount',
+                         'status', 'ratingSum', 'ratingCount', 'averageRating',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().ratingSum == 0 &&
+                       incoming().ratingCount == 0 &&
+                       incoming().averageRating == 0 &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       isValidListing(incoming()) &&
+                       (isListingOwnerUpdate(listingId) || isReviewAggregationUpdate(listingId));
+
+      allow delete: if isSignedIn() && isValidId(listingId) && existing().ownerId == request.auth.uid;
+
+      match /media/{chunkId} {
+        allow get: if isSignedIn() && isValidId(listingId) && isValidId(chunkId) && (existing().visibility == 'public' || existing().ownerId == request.auth.uid);
+        allow list: if isSignedIn() && (resource.data.visibility == 'public' || resource.data.ownerId == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+                         isValidId(listingId) &&
+                         isValidId(chunkId) &&
+                         isValidMediaChunk(incoming()) &&
+                         incoming().listingId == listingId &&
+                         incoming().ownerId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'listingId', 'ownerId', 'chunkIndex', 'dataBase64', 'visibility', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'listingId', 'ownerId', 'chunkIndex', 'dataBase64', 'visibility', 'createdAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         exists(/databases/$(database)/documents/listings/$(listingId)) &&
+                         get(/databases/$(database)/documents/listings/$(listingId)).data.ownerId == request.auth.uid;
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(listingId) && isValidId(chunkId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /reviews/{reviewId} {
+        allow get: if isSignedIn() && isValidId(listingId) && isValidId(reviewId) && (existing().visibility == 'public' || existing().authorId == request.auth.uid);
+        allow list: if isSignedIn() && (resource.data.visibility == 'public' || resource.data.authorId == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+                         isValidId(listingId) &&
+                         isValidId(reviewId) &&
+                         reviewId == request.auth.uid &&
+                         isValidReview(incoming()) &&
+                         incoming().listingId == listingId &&
+                         incoming().authorId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'listingId', 'authorId', 'authorName', 'rating',
+                           'comment', 'visibility', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'listingId', 'authorId', 'authorName', 'rating',
+                           'comment', 'visibility', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         exists(/databases/$(database)/documents/listings/$(listingId)) &&
+                         get(/databases/$(database)/documents/listings/$(listingId)).data.status == 'active' &&
+                         get(/databases/$(database)/documents/listings/$(listingId)).data.ownerId != request.auth.uid;
+
+        allow update: if isSignedIn() &&
+                         isValidId(listingId) &&
+                         isValidId(reviewId) &&
+                         reviewId == request.auth.uid &&
+                         existing().authorId == request.auth.uid &&
+                         isValidReview(incoming()) &&
+                         incoming().listingId == existing().listingId &&
+                         incoming().authorId == existing().authorId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'authorName', 'rating', 'comment', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() &&
+                         isValidId(listingId) &&
+                         isValidId(reviewId) &&
+                         existing().authorId == request.auth.uid;
+      }
+    }
+  }
+}

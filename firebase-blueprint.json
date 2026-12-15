@@ -1,0 +1,120 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile stored per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "Public display name shown on ads and reviews." },
+        "photoUrl": { "type": "string", "description": "Optional Google profile avatar URL." },
+        "city": { "type": "string", "description": "Optional preferred city or neighborhood." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on update." }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "User-saved advertisement bookmark.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "description": "ID of the bookmarked listing." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on creation." }
+      },
+      "required": ["listingId", "createdAt"]
+    },
+    "Listing": {
+      "title": "Listing",
+      "description": "Local advertisement listing for shops, plots, flats, food, tuition, sports, or services.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "UID of the listing creator." },
+        "ownerName": { "type": "string", "description": "Display name of the listing creator." },
+        "title": { "type": "string", "description": "Headline of the advertisement." },
+        "description": { "type": "string", "description": "Detailed description of the product or service." },
+        "category": {
+          "type": "string",
+          "enum": ["shop", "plot", "flat", "food", "tuition", "sports", "service"],
+          "description": "Marketplace category."
+        },
+        "priceLabel": { "type": "string", "description": "Formatted price or fee label (e.g. Free, $25/hr)." },
+        "areaName": { "type": "string", "description": "Neighborhood or street area name." },
+        "contactInfo": { "type": "string", "description": "Optional public business contact phone or handle." },
+        "latitude": { "type": "number", "description": "Map pin latitude coordinate." },
+        "longitude": { "type": "number", "description": "Map pin longitude coordinate." },
+        "imageBase64": { "type": "string", "description": "Optional compressed JPEG image or video poster encoded as Base64." },
+        "hasVideo": { "type": "boolean", "description": "Whether the listing includes an uploaded video clip." },
+        "videoDurationMs": { "type": "integer", "description": "Duration of the uploaded short video clip in milliseconds." },
+        "videoChunkCount": { "type": "integer", "description": "Number of media chunks stored in the listing media subcollection." },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused"],
+          "description": "Visibility status of the listing."
+        },
+        "ratingSum": { "type": "number", "description": "Total sum of review star ratings." },
+        "ratingCount": { "type": "integer", "description": "Number of submitted reviews." },
+        "averageRating": { "type": "number", "description": "Precomputed average star rating (0 to 5)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on update." }
+      },
+      "required": [
+        "ownerId", "ownerName", "title", "description", "category", "priceLabel",
+        "areaName", "latitude", "longitude", "status", "ratingSum", "ratingCount",
+        "averageRating", "createdAt", "updatedAt"
+      ]
+    },
+    "MediaChunk": {
+      "title": "MediaChunk",
+      "description": "Chunked compressed MP4 video segment stored under a listing.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "description": "Parent listing document ID." },
+        "ownerId": { "type": "string", "description": "UID of the listing owner." },
+        "chunkIndex": { "type": "integer", "description": "Zero-based sequential chunk index." },
+        "dataBase64": { "type": "string", "description": "Base64-encoded bytes of this MP4 video chunk." },
+        "visibility": { "type": "string", "enum": ["public"], "description": "Visibility flag matching listing media access." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on creation." }
+      },
+      "required": ["listingId", "ownerId", "chunkIndex", "dataBase64", "visibility", "createdAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "User rating and review for a specific local listing.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "description": "Parent listing document ID." },
+        "authorId": { "type": "string", "description": "UID of the review author." },
+        "authorName": { "type": "string", "description": "Display name of the review author." },
+        "rating": { "type": "integer", "description": "Star rating from 1 to 5." },
+        "comment": { "type": "string", "description": "Written review feedback." },
+        "visibility": { "type": "string", "enum": ["public"], "description": "Review visibility flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set on update." }
+      },
+      "required": ["listingId", "authorId", "authorName", "rating", "comment", "visibility", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents owned by the signed-in user."
+    },
+    "/users/{userId}/bookmarks/{listingId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "User-private bookmarked listing references."
+    },
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/Listing" },
+      "description": "Local advertisement listings discoverable by authenticated users when active."
+    },
+    "/listings/{listingId}/media/{chunkId}": {
+      "schema": { "$ref": "#/entities/MediaChunk" },
+      "description": "Ordered compressed video chunks for listings with uploaded video clips."
+    },
+    "/listings/{listingId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Community ratings and reviews for a listing (document ID equals author UID)."
+    }
+  }
+}

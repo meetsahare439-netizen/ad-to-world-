@@ -1,0 +1,6 @@
+{
+  "name": "Advertise",
+  "description": "Free local services and classifieds marketplace with interactive maps, ratings, reviews, and ad management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

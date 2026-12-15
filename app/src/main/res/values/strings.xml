@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Advertise</string>
+    <string name="tagline_welcome">Free local ads for shops, flats, food, tuition, sports &amp; services.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="signing_in">Signing in…</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_map">Map</string>
+    <string name="nav_my_ads">My Ads</string>
+    <string name="nav_profile">Profile</string>
+    <string name="post_free_ad">Post Free Ad</string>
+    <string name="search_hint">Search shops, flats, tutors, food…</string>
+    <string name="empty_discover_title">No local ads match yet</string>
+    <string name="empty_discover_subtitle">Be the first to promote a shop, flat, tuition class, or service nearby for free.</string>
+    <string name="maps_key_missing_title">Google Maps Key Needed</string>
+    <string name="maps_key_missing_body">Add MAPS_API_KEY in the AI Studio Secrets panel to unlock live street map tiles. You can still browse pinned listings below.</string>
+</resources>
